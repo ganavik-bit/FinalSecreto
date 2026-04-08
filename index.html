@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Secreto – Real-time social video chat platform with secret codes and random matching" />
+  <title>Secreto – Social Video Chat</title>
+
+  <!-- PeerJS CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.2/peerjs.min.js"></script>
+  <!-- Socket.IO (served by our Express server) -->
+  <script src="/socket.io/socket.io.js"></script>
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800;900&family=Fira+Code:wght@300;400;500&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+<!-- ════════════════════════════════════════════════════════════════
+     SKIP NAVIGATION – Accessibility
+═══════════════════════════════════════════════════════════════════ -->
+<a href="#main-content" class="skip-link">Skip to main content</a>
+
+<!-- ════════════════════════════════════════════════════════════════
+     BACKGROUND CANVAS – animated particle network
+═══════════════════════════════════════════════════════════════════ -->
+<canvas id="bgCanvas" aria-hidden="true"></canvas>
+
+<!-- ════════════════════════════════════════════════════════════════
+     TOAST NOTIFICATIONS
+═══════════════════════════════════════════════════════════════════ -->
+<div id="toastContainer" role="status" aria-live="polite" aria-atomic="true"></div>
+
+<!-- ════════════════════════════════════════════════════════════════
+     INCOMING CALL MODAL
+═══════════════════════════════════════════════════════════════════ -->
+<div id="incomingCallModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="incomingCallTitle">
+  <div class="modal-card">
+    <div class="modal-icon">📞</div>
+    <h2 id="incomingCallTitle">Incoming Call</h2>
+    <p id="incomingCallFrom">Someone wants to connect…</p>
+    <div class="modal-actions">
+      <button class="btn btn-danger" onclick="App.rejectCall()" aria-label="Decline call">✕ Decline</button>
+      <button class="btn btn-primary" onclick="App.acceptCall()" aria-label="Accept call">✓ Answer</button>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════════════════════════════
+     RATING MODAL
+═══════════════════════════════════════════════════════════════════ -->
+<div id="ratingModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="ratingTitle">
+  <div class="modal-card">
+    <div class="modal-icon">⭐</div>
+    <h2 id="ratingTitle">Rate your conversation</h2>
+    <p>Help keep Secreto safe and friendly</p>
+    <div class="rating-grid">
+      <div class="rating-row">
+        <span>😊 Kindness</span>
+        <div class="star-group" data-category="kindness" role="group" aria-label="Rate kindness">
+          <button class="star" data-val="1" aria-label="1 star">★</button>
+          <button class="star" data-val="2" aria-label="2 stars">★</button>
+          <button class="star" data-val="3" aria-label="3 stars">★</button>
+          <button class="star" data-val="4" aria-label="4 stars">★</button>
+          <button class="star" data-val="5" aria-label="5 stars">★</button>
+        </div>
+      </div>
+      <div class="rating-row">
+        <span>💬 Quality</span>
+        <div class="star-group" data-category="quality" role="group" aria-label="Rate conversation quality">
+          <button class="star" data-val="1" aria-label="1 star">★</button>
+          <button class="star" data-val="2" aria-label="2 stars">★</button>
+          <button class="star" data-val="3" aria-label="3 stars">★</button>
+          <button class="star" data-val="4" aria-label="4 stars">★</button>
+          <button class="star" data-val="5" aria-label="5 stars">★</button>
+        </div>
+      </div>
+      <div class="rating-row">
+        <span>🤝 Respect</span>
+        <div class="star-group" data-category="respectful" role="group" aria-label="Rate respectful behaviour">
+          <button class="star" data-val="1" aria-label="1 star">★</button>
+          <button class="star" data-val="2" aria-label="2 stars">★</button>
+          <button class="star" data-val="3" aria-label="3 stars">★</button>
+          <button class="star" data-val="4" aria-label="4 stars">★</button>
+          <button class="star" data-val="5" aria-label="5 stars">★</button>
+        </div>
+      </div>
+    </div>
+    <button class="btn btn-primary" style="width:100%;margin-top:8px" onclick="App.submitRating()" aria-label="Submit rating">Submit Rating</button>
+    <button class="btn btn-ghost" style="width:100%;margin-top:8px" onclick="App.closeRating()" aria-label="Skip rating">Skip</button>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════════════════════════════
+     SECRET MESSAGE MODAL
+═══════════════════════════════════════════════════════════════════ -->
+<div id="secretMsgModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="secretMsgTitle">
+  <div class="modal-card">
+    <div class="modal-icon">💌</div>
+    <h2 id="secretMsgTitle">Send a Secret Compliment</h2>
+    <p>Your message unlocks only when the other person sends one too!</p>
+    <textarea id="secretMsgInput" class="secret-textarea" placeholder="You were really fun to talk to 😊" maxlength="280" aria-label="Secret message"></textarea>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="App.closeSecretMsg()">Skip</button>
+      <button class="btn btn-primary" onclick="App.sendSecretMsg()">💌 Send</button>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════════════════════════════
+     IMAGE LIGHTBOX
+═══════════════════════════════════════════════════════════════════ -->
+<div id="lightbox" class="lightbox hidden" onclick="App.closeLightbox()" role="dialog" aria-modal="true" aria-label="Image preview">
+  <img id="lightboxImg" src="" alt="Shared image" />
+</div>
+
+<!-- ════════════════════════════════════════════════════════════════
+     SHARED WHITEBOARD MODAL
+═══════════════════════════════════════════════════════════════════ -->
+<div id="whiteboardModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="wbTitle">
+  <div class="modal-card modal-wide">
+    <div class="wb-header">
+      <h2 id="wbTitle">🎨 Shared Whiteboard</h2>
+      <div class="wb-tools">
+        <input type="color" id="wbColor" value="#4df0ff" aria-label="Pen colour" title="Pen colour" />
+        <input type="range" id="wbSize" min="1" max="20" value="4" aria-label="Pen size" title="Pen size" />
+        <button class="btn btn-ghost btn-sm" onclick="App.clearWhiteboard()" aria-label="Clear whiteboard">Clear</button>
+        <button class="btn btn-ghost btn-sm" onclick="App.downloadWhiteboard()" aria-label="Download whiteboard">⬇ Save</button>
+        <button class="btn btn-danger btn-sm" onclick="App.closeWhiteboard()" aria-label="Close whiteboard">✕</button>
+      </div>
+    </div>
+    <canvas id="wbCanvas" width="700" height="420" aria-label="Shared whiteboard drawing area"></canvas>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════════════════════════════
+     YOUTUBE TOGETHER MODAL
+═══════════════════════════════════════════════════════════════════ -->
+<div id="youtubeModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="ytTitle">
+  <div class="modal-card modal-wide">
+    <div class="wb-header">
+      <h2 id="ytTitle">📺 Watch Together</h2>
+      <button class="btn btn-danger btn-sm" onclick="App.closeYoutube()" aria-label="Close YouTube player">✕</button>
+    </div>
+    <div class="yt-input-row">
+      <input type="text" id="ytUrlInput" class="inp" placeholder="Paste YouTube URL or video ID…" aria-label="YouTube URL" />
+      <button class="btn btn-primary btn-sm" onclick="App.loadYoutube()" aria-label="Load video">▶ Load</button>
+    </div>
+    <div id="ytPlayerWrap">
+      <iframe id="ytFrame" src="" frameborder="0"
+        allow="autoplay; encrypted-media" allowfullscreen
+        title="Shared YouTube video" style="display:none"></iframe>
+    </div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════════════════════════════════════
+     MAIN APPLICATION
+═══════════════════════════════════════════════════════════════════ -->
+<div id="app">
+
+  <!-- ── HEADER ──────────────────────────────────────────────────── -->
+  <header role="banner">
+    <div class="header-left">
+      <div class="logo-wrap">
+        <svg class="logo-gem" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+          <polygon points="18,2 34,10 34,26 18,34 2,26 2,10" fill="url(#gGrad)"/>
+          <polygon points="18,8 28,14 28,22 18,28 8,22 8,14" fill="url(#gGrad2)" opacity=".6"/>
+          <defs>
+            <linearGradient id="gGrad" x1="0" y1="0" x2="36" y2="36">
+              <stop offset="0%" stop-color="#4df0ff"/><stop offset="100%" stop-color="#8b6dff"/>
+            </linearGradient>
+            <linearGradient id="gGrad2" x1="36" y1="0" x2="0" y2="36">
+              <stop offset="0%" stop-color="#8b6dff"/><stop offset="100%" stop-color="#ff6b9d"/>
+            </linearGradient>
+          </defs>
+        </svg>
+        <div>
+          <h1 class="logo-title">Secreto</h1>
+          <p class="logo-sub">Social Video Chat</p>
+        </div>
+      </div>
+    </div>
+    <div class="header-center">
+      <div class="status-pill" role="status" aria-live="polite">
+        <span class="status-dot" id="statusDot"></span>
+        <span id="statusText">Connecting…</span>
+      </div>
+    </div>
+    <div class="header-right">
+      <div class="rep-badge" id="repBadge" aria-label="Reputation score" title="Your reputation score">
+        <span>⭐</span>
+        <span id="repScore">—</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- ── MAIN CONTENT ────────────────────────────────────────────── -->
+  <main id="main-content">
+
+    <!-- ── LEFT PANEL: Controls ──────────────────────────────────── -->
+    <aside class="panel panel-left" aria-label="Call controls and settings">
+
+      <!-- Mood Selector -->
+      <section class="panel-section" aria-labelledby="moodHeading">
+        <h2 class="section-title" id="moodHeading">Your Mood</h2>
+        <div class="mood-grid" role="group" aria-label="Select your mood">
+          <button class="mood-btn active" data-mood="happy"   aria-pressed="true"  aria-label="Happy">😊 Happy</button>
+          <button class="mood-btn"        data-mood="bored"   aria-pressed="false" aria-label="Bored">😴 Bored</button>
+          <button class="mood-btn"        data-mood="gaming"  aria-pressed="false" aria-label="Gaming">🎮 Gaming</button>
+          <button class="mood-btn"        data-mood="study"   aria-pressed="false" aria-label="Study Partner">📚 Study</button>
+          <button class="mood-btn"        data-mood="music"   aria-pressed="false" aria-label="Music Talk">🎵 Music</button>
+          <button class="mood-btn"        data-mood="chill"   aria-pressed="false" aria-label="Chill">☕ Chill</button>
+        </div>
+      </section>
+
+      <!-- Interest Tags -->
+      <section class="panel-section" aria-labelledby="tagsHeading">
+        <h2 class="section-title" id="tagsHeading">Interest Tags</h2>
+        <div class="tags-wrap" role="group" aria-label="Select interest tags">
+          <button class="tag" data-tag="AI">🤖 AI</button>
+          <button class="tag" data-tag="coding">💻 Coding</button>
+          <button class="tag" data-tag="gaming">🎮 Gaming</button>
+          <button class="tag" data-tag="music">🎵 Music</button>
+          <button class="tag" data-tag="anime">🌸 Anime</button>
+          <button class="tag" data-tag="travel">✈️ Travel</button>
+          <button class="tag" data-tag="movies">🎬 Movies</button>
+          <button class="tag" data-tag="cricket">🏏 Cricket</button>
+          <button class="tag" data-tag="fitness">💪 Fitness</button>
+          <button class="tag" data-tag="art">🎨 Art</button>
+        </div>
+      </section>
+
+      <!-- Secret Code -->
+      <section class="panel-section" aria-labelledby="codeHeading">
+        <h2 class="section-title" id="codeHeading">Secret Code</h2>
+        <div class="code-card" id="codeCard" aria-label="Your session secret code">
+          <span class="code-value" id="myCode">—</span>
+          <button class="ic-btn" onclick="App.copyCode()" aria-label="Copy secret code" title="Copy">⎘</button>
+          <button class="ic-btn" onclick="App.shareCode()" aria-label="Share secret code" title="Share">↗</button>
+        </div>
+        <div class="code-hint" id="codeHint">Generating your code…</div>
+      </section>
+
+      <!-- Join by Code -->
+      <section class="panel-section" aria-labelledby="joinHeading">
+        <h2 class="section-title" id="joinHeading">Join by Code</h2>
+        <div class="input-row">
+          <input type="text" id="peerCodeInput" class="inp"
+            placeholder="Enter peer's code…" aria-label="Enter peer secret code"
+            maxlength="120" onkeydown="if(event.key==='Enter')App.callByCode()" />
+          <button class="btn btn-primary btn-sm" id="callCodeBtn"
+            onclick="App.callByCode()" disabled aria-label="Connect by code">Connect</button>
+        </div>
+      </section>
+
+      <!-- Find Stranger -->
+      <section class="panel-section" aria-labelledby="matchHeading">
+        <h2 class="section-title" id="matchHeading">Random Match</h2>
+        <button class="btn btn-primary" style="width:100%" id="findBtn"
+          onclick="App.findStranger()" aria-label="Find a random stranger">
+          🎲 Find Stranger
+        </button>
+        <button class="btn btn-ghost" style="width:100%;display:none" id="skipBtn"
+          onclick="App.skipMatch()" aria-label="Skip to next person">
+          ⏭ Skip to Next
+        </button>
+        <div class="match-status" id="matchStatus" aria-live="polite"></div>
+      </section>
+
+      <!-- Virtual Background -->
+      <section class="panel-section" aria-labelledby="bgHeading">
+        <h2 class="section-title" id="bgHeading">Virtual Background</h2>
+        <div class="bg-grid" role="group" aria-label="Select virtual background">
+          <button class="bg-btn active" data-bg="none"   aria-pressed="true"  aria-label="No background">🚫 None</button>
+          <button class="bg-btn"        data-bg="blur"   aria-pressed="false" aria-label="Blur background">💨 Blur</button>
+          <button class="bg-btn"        data-bg="beach"  aria-pressed="false" aria-label="Beach background">🏖️ Beach</button>
+          <button class="bg-btn"        data-bg="office" aria-pressed="false" aria-label="Office background">🏢 Office</button>
+          <button class="bg-btn"        data-bg="gaming" aria-pressed="false" aria-label="Gaming room">🎮 Gaming</button>
+          <button class="bg-btn"        data-bg="anime"  aria-pressed="false" aria-label="Anime background">🌸 Anime</button>
+        </div>
+      </section>
+
+      <!-- Reputation -->
+      <section class="panel-section" aria-labelledby="repHeading">
+        <h2 class="section-title" id="repHeading">My Reputation</h2>
+        <div class="rep-bars" id="repBars">
+          <div class="rep-row">
+            <span class="rep-label">😊 Kindness</span>
+            <div class="rep-bar"><div class="rep-fill" id="rKindness" style="width:0%"></div></div>
+            <span class="rep-num" id="rKindnessNum">—</span>
+          </div>
+          <div class="rep-row">
+            <span class="rep-label">💬 Quality</span>
+            <div class="rep-bar"><div class="rep-fill" id="rQuality" style="width:0%"></div></div>
+            <span class="rep-num" id="rQualityNum">—</span>
+          </div>
+          <div class="rep-row">
+            <span class="rep-label">🤝 Respect</span>
+            <div class="rep-bar"><div class="rep-fill" id="rRespect" style="width:0%"></div></div>
+            <span class="rep-num" id="rRespectNum">—</span>
+          </div>
+        </div>
+      </section>
+
+    </aside>
+
+    <!-- ── CENTER: Video + Controls ─────────────────────────────── -->
+    <div class="center-col">
+
+      <!-- Icebreaker banner -->
+      <div id="icebreaker" class="icebreaker hidden" role="note" aria-live="polite">
+        <span class="ib-label">✨ AI Icebreaker</span>
+        <span id="ibQuestion"></span>
+        <button class="ib-close" onclick="App.closeIcebreaker()" aria-label="Close icebreaker">✕</button>
+      </div>
+
+      <!-- Video Stage -->
+      <div class="video-stage" id="videoStage">
+
+        <!-- Remote video -->
+        <div class="video-tile tile-remote" id="remoteTileWrap">
+          <video id="remoteVideo" autoplay playsinline webkit-playsinline
+            aria-label="Remote participant video"></video>
+          <div class="tile-label" id="remoteTileLabel">Waiting…</div>
+          <button class="spot-btn" onclick="App.spotlightTile('remote')" aria-label="Spotlight remote video">⭐</button>
+          <div class="video-placeholder" id="remotePlaceholder" aria-hidden="true">
+            <div class="ph-icon">👤</div>
+            <p>No one connected yet</p>
+          </div>
+        </div>
+
+        <!-- Local video -->
+        <div class="video-tile tile-local" id="localTileWrap">
+          <video id="localVideo" autoplay muted playsinline webkit-playsinline
+            aria-label="Your local video preview"></video>
+          <div class="tile-label">You</div>
+          <button class="spot-btn" onclick="App.spotlightTile('local')" aria-label="Spotlight your video">⭐</button>
+          <div class="video-placeholder" id="localPlaceholder" aria-hidden="true">
+            <div class="ph-icon">📷</div>
+            <p>Camera off</p>
+          </div>
+        </div>
+
+        <!-- Reaction overlay (emoji float here) -->
+        <div id="reactionOverlay" aria-hidden="true"></div>
+
+        <!-- Caption overlay -->
+        <div id="captionBox" class="caption-box hidden" role="status" aria-live="polite"></div>
+
+        <!-- Call duration badge -->
+        <div class="call-duration hidden" id="callDuration" aria-label="Call duration" role="timer">00:00</div>
+
+      </div>
+
+      <!-- ── BOTTOM CONTROL BAR ─────────────────────────────────── -->
+      <div class="control-bar" role="toolbar" aria-label="Call controls">
+
+        <!-- Row 1: Camera & Audio -->
+        <div class="ctrl-row" role="group" aria-label="Media controls">
+          <button class="ctrl-btn" id="btnCamera" onclick="App.startCamera()" aria-label="Start camera">
+            <span class="ctrl-icon">📷</span>
+            <span class="ctrl-label">Camera</span>
+          </button>
+          <button class="ctrl-btn" id="btnMic" onclick="App.toggleMic()" aria-label="Toggle microphone" aria-pressed="false" disabled>
+            <span class="ctrl-icon">🎙️</span>
+            <span class="ctrl-label">Mute</span>
+          </button>
+          <button class="ctrl-btn" id="btnCam" onclick="App.toggleCam()" aria-label="Toggle camera" aria-pressed="false" disabled>
+            <span class="ctrl-icon">📷</span>
+            <span class="ctrl-label">Cam Off</span>
+          </button>
+          <button class="ctrl-btn" id="btnScreen" onclick="App.toggleScreen()" aria-label="Share screen" disabled>
+            <span class="ctrl-icon">🖥️</span>
+            <span class="ctrl-label">Screen</span>
+          </button>
+          <button class="ctrl-btn" id="btnFlip" onclick="App.flipCamera()" aria-label="Flip camera">
+            <span class="ctrl-icon">🔄</span>
+            <span class="ctrl-label">Flip</span>
+          </button>
+        </div>
+
+        <!-- Row 2: Call actions -->
+        <div class="ctrl-row" role="group" aria-label="Call actions">
+          <button class="ctrl-btn ctrl-end" id="btnEnd" onclick="App.endCall()" aria-label="End call" disabled>
+            <span class="ctrl-icon">📵</span>
+            <span class="ctrl-label">End Call</span>
+          </button>
+          <button class="ctrl-btn" onclick="App.toggleReactionBar()" aria-label="Toggle reaction emojis">
+            <span class="ctrl-icon">❤️</span>
+            <span class="ctrl-label">React</span>
+          </button>
+          <button class="ctrl-btn" onclick="App.openWhiteboard()" aria-label="Open shared whiteboard">
+            <span class="ctrl-icon">🎨</span>
+            <span class="ctrl-label">Whiteboard</span>
+          </button>
+          <button class="ctrl-btn" onclick="App.openYoutube()" aria-label="Watch YouTube together">
+            <span class="ctrl-icon">📺</span>
+            <span class="ctrl-label">Watch</span>
+          </button>
+          <button class="ctrl-btn" onclick="App.toggleCaptions()" id="btnCaptions" aria-label="Toggle captions" aria-pressed="false">
+            <span class="ctrl-icon">💬</span>
+            <span class="ctrl-label">Captions</span>
+          </button>
+          <button class="ctrl-btn" onclick="App.toggleFullscreen()" aria-label="Toggle fullscreen">
+            <span class="ctrl-icon">⛶</span>
+            <span class="ctrl-label">Fullscreen</span>
+          </button>
+        </div>
+
+        <!-- Reaction bar (hidden by default) -->
+        <div id="reactionBar" class="reaction-bar hidden" role="toolbar" aria-label="Send emoji reaction">
+          <button class="re-btn" onclick="App.sendReaction('❤️')" aria-label="Send heart">❤️</button>
+          <button class="re-btn" onclick="App.sendReaction('😂')" aria-label="Send laugh">😂</button>
+          <button class="re-btn" onclick="App.sendReaction('👏')" aria-label="Send clap">👏</button>
+          <button class="re-btn" onclick="App.sendReaction('🔥')" aria-label="Send fire">🔥</button>
+          <button class="re-btn" onclick="App.sendReaction('😮')" aria-label="Send wow">😮</button>
+          <button class="re-btn" onclick="App.sendReaction('💯')" aria-label="Send 100">💯</button>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- ── RIGHT PANEL: Chat ──────────────────────────────────────── -->
+    <aside class="panel panel-right" aria-label="Chat panel">
+
+      <section class="chat-section" aria-labelledby="chatHeading">
+        <h2 class="section-title" id="chatHeading">Chat</h2>
+
+        <!-- Chat messages -->
+        <div id="chatMessages" class="chat-messages" role="log" aria-live="polite" aria-label="Chat messages">
+          <div class="msg msg-system">Connect with someone to start chatting 💬</div>
+        </div>
+
+        <!-- File preview (before sending) -->
+        <div id="filePreview" class="file-preview hidden">
+          <img id="filePreviewImg" src="" alt="File preview" style="display:none"/>
+          <span id="filePreviewName"></span>
+          <button class="ic-btn" onclick="App.cancelFile()" aria-label="Cancel file">✕</button>
+        </div>
+
+        <!-- Chat input -->
+        <div class="chat-input-row">
+          <input type="file" id="fileInput" style="display:none"
+            accept="*/*" onchange="App.handleFile(this)" aria-label="Attach file" />
+          <button class="attach-btn" onclick="document.getElementById('fileInput').click()"
+            aria-label="Attach file or image">📎</button>
+          <textarea id="chatInput" class="chat-inp" rows="1"
+            placeholder="Type a message…"
+            aria-label="Chat message input"
+            onkeydown="App.handleChatKey(event)"
+            oninput="App.autoResizeChat(this)"></textarea>
+          <button class="btn btn-primary btn-sm" id="sendChatBtn"
+            onclick="App.sendChat()" disabled aria-label="Send message">↑</button>
+        </div>
+      </section>
+
+    </aside>
+
+  </main>
+</div><!-- /#app -->
+
+<script src="app.js"></script>
+</body>
+</html>
